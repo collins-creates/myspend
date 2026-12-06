@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Expenses</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f4f6f8; color: #1f2937; padding: 20px;
+  }
+  .container { max-width: 760px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 20px; }
+  header h1 { font-size: 1.8rem; }
+  header p { color: #6b7280; font-size: 0.9rem; margin-top: 4px; }
+
+  .card {
+    background: #fff; border-radius: 12px; padding: 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px;
+  }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat { background: #f9fafb; border-radius: 10px; padding: 14px; text-align: center; }
+  .stat .label { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; }
+  .stat .value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+  .stat.income .value { color: #059669; }
+  .stat.expense .value { color: #dc2626; }
+  .stat.balance .value { color: #2563eb; }
+
+  .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  input, select, button {
+    font: inherit; border-radius: 8px; border: 1px solid #d1d5db; padding: 10px 12px;
+  }
+  input:focus, select:focus { outline: 2px solid #3b82f6; outline-offset: -1px; }
+  input[type="number"] { min-width: 110px; }
+  input[name="desc"], input[name="amount"] { flex: 1; min-width: 140px; }
+  button {
+    background: #2563eb; color: #fff; border: none; cursor: pointer;
+    font-weight: 600; padding: 10px 18px;
+  }
+  button:hover { background: #1d4ed8; }
+  button.small { background: #fee2e2; color: #b91c1c; padding: 5px 10px; font-size: 0.8rem; }
+  button.small:hover { background: #fecaca; }
+
+  .toolbar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .toolbar select, .toolbar input { padding: 8px 10px; }
+  .toolbar input { flex: 1; min-width: 160px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eef0f2; }
+  th { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; }
+  td.amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .amount.in { color: #059669; }
+  .amount.out { color: #dc2626; }
+  .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+  .empty { text-align: center; color: #9ca3af; padding: 30px 0; }
+  .delete-col { text-align: right; width: 60px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>My Expenses</h1>
+    <p>Track income and spending, saved in your browser.</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat income"><div class="label">Income</div><div class="value" id="totalIncome">$0.00</div></div>
+    <div class="stat expense"><div class="label">Expenses</div><div class="value" id="totalExpense">$0.00</div></div>
+    <div class="stat balance"><div class="label">Balance</div><div class="value" id="balance">$0.00</div></div>
+  </div>
+
+  <div class="card">
+    <form id="expenseForm" class="form-row">
+      <input type="text" name="description" placeholder="Description (e.g. Groceries)" required>
+      <input type="number" name="amount" placeholder="Amount" step="0.01" min="0.01" required>
+      <select name="type">
+        <option value="expense">Expense</option>
+        <option value="income">Income</option>
+      </select>
+      <select name="category">
+        <option>Food</option><option>Transport</option><option>Housing</option>
+        <option>Utilities</option><option>Entertainment</option><option>Health</option>
+        <option>Shopping</option><option>Other</option>
+      </select>
+      <input type="date" name="date" required>
+      <button type="submit">Add</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <input type="text" id="search" placeholder="Search...">
+      <select id="filterType">
+        <option value="all">All</option>
+        <option value="income">Income</option>
+        <option value="expense">Expenses</option>
+      </select>
+      <select id="filterCategory"><option value="all">All categories</option></select>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th>Amount</th><th class="delete-col"></th></tr>
+      </thead>
+      <tbody id="list"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>No transactions yet. Add one above!</div>
+  </div>
+</div>
+
+<script>
+const KEY = 'myExpenses';
+let expenses = JSON.parse(localStorage.getItem(KEY) || '[]');
+const $ = s => document.querySelector(s);
+const money = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+
+function save() { localStorage.setItem(KEY, JSON.stringify(expenses)); }
+
+function render() {
+  const search = $('#search').value.toLowerCase();
+  const typeFilter = $('#filterType').value;
+  const catFilter = $('#filterCategory').value;
+
+  const filtered = expenses
+    .filter(e => (typeFilter === 'all' || e.type === typeFilter))
+    .filter(e => catFilter === 'all' || e.category === catFilter)
+    .filter(e => !search || e.description.toLowerCase().includes(search))
+    .sort((a,b) => b.date.localeCompare(a.date));
+
+  const income = expenses.filter(e => e.type === 'income').reduce((s,e) => s + +e.amount, 0);
+  const expense = expenses.filter(e => e.type === 'expense').reduce((s,e) => s + +e.amount, 0);
+  $('#totalIncome').textContent = money(income);
+  $('#totalExpense').textContent = money(expense);
+  $('#balance').textContent = money(income - expense);
+
+  const list = $('#list');
+  list.innerHTML = '';
+  $('#empty').hidden = filtered.length > 0;
+  filtered.forEach(e => {
+    const tr = document.createElement('tr');
+    const cls = e.type === 'income' ? 'in' : 'out';
+    const sign = e.type === 'income' ? '+' : '-';
+    tr.innerHTML = `<td>${e.date}</td><td>${escapeHtml(e.description)}</td>
+      <td><span class="badge">${e.category}</span></td>
+      <td>${e.type}</td>
+      <td class="amount ${cls}">${sign}${money(+e.amount)}</td>
+      <td class="delete-col"><button class="small" data-id="${e.id}">Delete</button></td>`;
+    list.appendChild(tr);
+  });
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+$('#expenseForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  expenses.push({
+    id: Date.now(),
+    description: f.description.value.trim(),
+    amount: parseFloat(f.amount.value),
+    type: f.type.value,
+    category: f.category.value,
+    date: f.date.value
+  });
+  save(); render(); f.reset();
+  f.date.valueAsDate = new Date();
+});
+
+$('#list').addEventListener('click', ev => {
+  const btn = ev.target.closest('button[data-id]');
+  if (!btn) return;
+  expenses = expenses.filter(e => e.id != btn.dataset.id);
+  save(); render();
+});
+
+$('#search').addEventListener('input', render);
+$('#filterType').addEventListener('change', render);
+$('#filterCategory').addEventListener('change', render);
+
+// Populate category filter once
+const cats = [...new Set(expenses.map(e => e.category))];
+const catSel = $('#filterCategory');
+['Food','Transport','Housing','Utilities','Entertainment','Health','Shopping','Other']
+  .forEach(c => { const o = document.createElement('option'); o.textContent = c; o.value = c; catSel.appendChild(o); });
+
+// Default date to today
+$('#expenseForm date').valueAsDate = new Date();
+render();
+</script>
+</body>
+</html>
